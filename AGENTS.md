@@ -8,6 +8,8 @@ Use this page to pick at most a few files, read those, and go back to measuring.
 
 ## 1. Find the operator your kernel belongs to
 
+If one persistent kernel runs a whole decoder layer and exchanges data across tensor- or expert-parallel ranks, start with [timing and tuning a persistent monokernel](knowledge/general/profile_bottleneck/persistent_monokernel.md).
+
 | Your kernel computes … | Read `knowledge/operator/…` |
 | --- | --- |
 | Dense projection / FFN GEMM (prefill-sized M) | [dense_gemm](knowledge/operator/dense_gemm/README.md) |
