@@ -4,6 +4,8 @@ description: Semantic workload chains, canonical model cases and scoped fusion d
 source_sets:
   muse_spark_c8: knowledge/workload/_sources/muse_spark_c8.yaml
   sgl_amd_mono_7a4a552d: knowledge/workload/_sources/sgl_amd_mono_7a4a552d.yaml
+  sgl_amd_mono_afbb25a: knowledge/workload/_sources/sgl_amd_mono_afbb25a.yaml
+  qwen38_geakx_1201: knowledge/workload/_sources/qwen38_geakx_1201.yaml
 chains:
 - id: qkv_projection_norm_rope_cache
   directory: knowledge/workload/qkv_projection_norm_rope_cache
@@ -203,3 +205,29 @@ cases:
   - sgl_amd_mono_7a4a552d:qwen_wait
   - sgl_amd_mono_7a4a552d:qwen_tests
   - sgl_amd_mono_7a4a552d:common_geometry
+- id: qwen38_flash_next_verify_optimized
+  chain: decoder_stack
+  path: knowledge/workload/decoder_stack/cases/qwen38_flash_next_verify_optimized.md
+  model: Qwen3.8-Flash-Next
+  phases:
+  - target_verify
+  - draft_decode
+  backends:
+  - flydsl
+  execution_forms:
+  - fusion
+  - persistent
+  - monokernel
+  launch_summary: Same 13-launch target stack as the base case; the revisions change stage placement,
+    dataflow and cache policy inside the launches, not the launch count.
+  source_refs:
+  - sgl_amd_mono_afbb25a:qwen_cache_policy
+  - sgl_amd_mono_afbb25a:qwen_norm_in_out_proj
+  - sgl_amd_mono_afbb25a:qwen_mix_branch
+  - sgl_amd_mono_afbb25a:qwen_stage_placement
+  - sgl_amd_mono_afbb25a:qwen_qsa_hoist
+  - sgl_amd_mono_afbb25a:qwen_draft_head
+  - sgl_amd_mono_afbb25a:ix_monokernel_recipe
+  - qwen38_geakx_1201:geak_environment
+  - qwen38_geakx_1201:geak_mono_sources
+  - qwen38_geakx_1201:geak_mono_report

@@ -108,4 +108,5 @@ state mutation and the following accept/draft step, then measure complete stack 
 Reusable decisions: [tagged mailboxes](../corpus/decisions.md#stack-tagged-stage-mailboxes),
 [verify-state preservation](../corpus/decisions.md#stack-preserve-verify-state),
 [bounded fusion depth](../corpus/decisions.md#stack-bound-fusion-depth).
+Optimized revisions of this kernel: [verify optimizations](qwen38_flash_next_verify_optimized.md).
 Return to [decoder stacks](../README.md).

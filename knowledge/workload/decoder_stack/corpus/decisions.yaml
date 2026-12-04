@@ -179,3 +179,190 @@ decisions:
   limitations:
   - Thirteen is this model plan, not a universal optimal count.
   - The current source supplies a design rationale; this pass does not encode a fusion-depth ablation.
+- id: stack-place-stages-to-prefetch
+  question: When should a persistent stack place a stage's tasks at a CTA offset instead of from CTA 0?
+  axes:
+  - scheduling
+  status: candidate_only
+  conditions:
+  - Consecutive stages use fewer CTAs than the grid, and every CTA walks the stages in the same order.
+  - The next stage's weights do not depend on the current stage's outputs.
+  actions:
+  - Start each placed stage after the CTAs its predecessor keeps busy, so idle CTAs issue the next stage's weight
+    loads early.
+  - Re-check deadlock freedom and outputs; the placement only changes which CTA runs a task.
+  rationale:
+  - Both independent revisions of the Qwen3.8 verify kernel moved stage tasks onto otherwise idle CTAs.
+  alternatives:
+  - Keep every stage at CTA 0 and rely on in-stage prefetch.
+  - Split the stages into separate launches.
+  case_refs:
+  - qwen38_flash_next_verify_optimized
+  source_refs:
+  - sgl_amd_mono_afbb25a:qwen_stage_placement
+  - qwen38_geakx_1201:geak_mono_sources
+  effect:
+    outcome: not_assessed
+    summary: The recorded serving gains bundle many changes; this placement's own effect has not been isolated.
+  assessment:
+    implementation:
+      level: high
+      reasons:
+      - The pinned layout code defines the placed stage bases.
+      missing_evidence: []
+    effect:
+      level: unknown
+      reasons:
+      - No paired measurement with placement alone.
+      missing_evidence:
+      - paired_measurement
+    attribution:
+      level: unknown
+      reasons:
+      - Neither revision ran an ablation.
+      missing_evidence:
+      - controlled_ablation
+  validation_plan:
+  - Time the stack with and without placement at each served width; check that every stage's outputs are unchanged.
+  limitations:
+  - The best offset depends on each stage's CTA count at the width served.
+- id: stack-hoist-serial-chain
+  question: When should a serial dependency chain inside a stage group move onto dedicated CTAs right after its inputs?
+  axes:
+  - scheduling
+  - fusion_boundary
+  status: candidate_only
+  conditions:
+  - A short serial chain (QSA index prep, scores, selection) depends on only part of a multi-round projection.
+  - Moving its input tiles into the first round does not add projection rounds.
+  actions:
+  - Order the projection so the chain's tiles land in round 0, run the chain on contiguous CTAs right after them,
+    and give the later rounds to the remaining CTAs.
+  - At small row counts, inline the chain's preparation into its first consumer.
+  rationale:
+  - The expert revision gates the hoist on not adding rounds and inlines index prep at 8 or fewer rows.
+  alternatives:
+  - Keep the plain projection order and run the chain after the whole projection.
+  case_refs:
+  - qwen38_flash_next_verify_optimized
+  source_refs:
+  - sgl_amd_mono_afbb25a:qwen_qsa_hoist
+  effect:
+    outcome: not_assessed
+    summary: The hoist shipped inside a bundle of changes; its own effect has not been measured here.
+  assessment:
+    implementation:
+      level: high
+      reasons:
+      - The pinned layout code defines the hoist geometry and its round-count check.
+      missing_evidence: []
+    effect:
+      level: unknown
+      reasons:
+      - No paired measurement of the hoist alone.
+      missing_evidence:
+      - paired_measurement
+    attribution:
+      level: unknown
+      reasons:
+      - No ablation separates it from the other changes in the revision.
+      missing_evidence:
+      - controlled_ablation
+  validation_plan:
+  - Compare the QSA layer's critical path with and without the hoist across request counts and contexts.
+  limitations:
+  - Only applies where the chain's inputs can all be produced in the first projection round.
+- id: stack-nontemporal-one-touch-weights
+  question: Which weight streams in a persistent stack should bypass cache retention?
+  axes:
+  - data_lifetime
+  - measurement
+  status: candidate_only
+  conditions:
+  - Weights are read once per step, while mailboxes and reused activations must stay cache-resident.
+  actions:
+  - Load one-touch quantized weight streams (MXFP4 experts, FP8 projections) with a nontemporal policy.
+  - Measure each stream class separately; keep the default where nontemporal is slower.
+  rationale:
+  - The expert revision applies nontemporal loads to MXFP4 and FP8 streams and keeps BF16 mixer, router, PLE and
+    MTP streams cached, noting nontemporal measured slower there.
+  alternatives:
+  - Default cache policy for all streams.
+  case_refs:
+  - qwen38_flash_next_verify_optimized
+  source_refs:
+  - sgl_amd_mono_afbb25a:qwen_cache_policy
+  effect:
+    outcome: not_assessed
+    summary: Only the author's note about the BF16 streams is recorded; no measurement is reproduced here.
+  assessment:
+    implementation:
+      level: high
+      reasons:
+      - The pinned kernel sets the policy per stream class.
+      missing_evidence: []
+    effect:
+      level: unknown
+      reasons:
+      - The source comment is not a reproducible measurement.
+      missing_evidence:
+      - paired_measurement
+    attribution:
+      level: unknown
+      reasons:
+      - No ablation per stream class in this review.
+      missing_evidence:
+      - controlled_ablation
+  validation_plan:
+  - Toggle the policy per stream class and measure stack latency and mailbox poll time.
+  limitations:
+  - Cache sizes and the ratio of weights to reused data differ between GPUs and widths.
+- id: stack-fuse-norm-into-consumer-quant
+  question: When should a normalization move into its consumer's quantization instead of a separate stage?
+  axes:
+  - fusion_boundary
+  - numerical_contract
+  status: candidate_only
+  conditions:
+  - Few rows per step, so the handoff between producer and normalizing stage is a visible cost.
+  - The consumer quantizes its input and needs a per-row max-abs anyway.
+  actions:
+  - Publish the un-normalized output with per-row sum-of-squares and max-abs partials; apply the norm and the FP8
+    scale in the consumer.
+  - Keep the separate norm where it measures neutral or slower.
+  rationale:
+  - The expert revision applies the gated norm in out_proj at 8 or fewer rows and keeps it in the core at 16 or
+    more; the GEAK variants fused the same norm with the out_proj scale independently.
+  alternatives:
+  - Normalize in the producer and quantize again in the consumer.
+  case_refs:
+  - qwen38_flash_next_verify_optimized
+  source_refs:
+  - sgl_amd_mono_afbb25a:qwen_norm_in_out_proj
+  - qwen38_geakx_1201:geak_mono_sources
+  effect:
+    outcome: not_assessed
+    summary: Both revisions ship it inside larger bundles; its own effect has not been isolated.
+  assessment:
+    implementation:
+      level: high
+      reasons:
+      - The pinned kernel gates the move by row count.
+      missing_evidence: []
+    effect:
+      level: unknown
+      reasons:
+      - No paired measurement of this change alone.
+      missing_evidence:
+      - paired_measurement
+    attribution:
+      level: unknown
+      reasons:
+      - No ablation in either revision.
+      missing_evidence:
+      - controlled_ablation
+  validation_plan:
+  - Compare outputs bitwise or within tolerance at each width, then time the GDN out_proj path with and without
+    the move.
+  limitations:
+  - Rounding order changes when the norm moves; recheck the numerical contract.

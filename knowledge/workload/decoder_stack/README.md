@@ -37,8 +37,10 @@ step. A smaller launch count is a candidate benefit, not a measured speedup.
 
 - [Qwen3.8-Flash-Next target verify](cases/qwen38_flash_next_verify.md): 48 layers in 13
   persistent stack launches on one GPU, with logits outside that count.
-- [Workload decisions](corpus/decisions.md): tagged stage mailboxes, verify-state preservation and
-  bounded fusion depth. Effects and independent attribution are unassessed.
+- [Qwen3.8-Flash-Next verify optimizations](cases/qwen38_flash_next_verify_optimized.md): an expert
+  sgl-amd-mono revision and an internal GEAK campaign on the same kernel, compared mechanism by mechanism.
+- [Workload decisions](corpus/decisions.md): tagged stage mailboxes, verify-state preservation,
+  bounded fusion depth, stage placement, chain hoist, one-touch weight caching and norm-into-consumer fusion. Effects and independent attribution are unassessed.
 
 Related: [decoder layers](../decoder_layer/README.md),
 [gated-delta attention](../../operator/linear_attention_gated_delta/README.md),

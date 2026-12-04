@@ -1,0 +1,55 @@
+schema_version: 1
+reviewed_on: '2026-12-04'
+evidence_kind: source_inspection
+access: Public sources at one fixed commit of the amd-asalykov/sgl-amd-mono branch qfn-mono-tp and of the
+  InferenceX recipe that ships it as a patch. Source code and recipe text were inspected; no upstream modules
+  were imported and no GPU tests or performance experiments were run here.
+sources:
+- id: qwen_cache_policy
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: One-touch MXFP4 expert and FP8 projection weight streams use the nontemporal cache policy; BF16
+    mixer/router/PLE/MTP streams keep the default, with the author's note that nontemporal measured slower there.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/kernel.py#L127-L131
+- id: qwen_norm_in_out_proj
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: At 8 or fewer rows the GDN gated RMS norm moves into out_proj; the core publishes un-normalized
+    output with per-row sum-of-squares and max-abs partials that also give the FP8 activation scale.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/kernel.py#L252-L258
+- id: qwen_mix_branch
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: Branch-aligned hyper-connection mixer K split at 4, 8 or 16 rows, with the RMS scale applied after
+    the GEMV and a placement shift for the mixer's down tasks.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/kernel.py#L121-L126
+- id: qwen_stage_placement
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: Placed stages start at a CTA offset so CTAs left idle by one stage issue the next stage's weights;
+    every CTA still walks the stages in order.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/layout.py#L167-L185
+- id: qwen_qsa_hoist
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: QSA index-chain hoist (index tiles in round 0, the chain on contiguous CTAs right after them) and
+    index prep inlined into the scores at 8 or fewer rows, with its geometry checks.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/layout.py#L587-L646
+- id: qwen_draft_head
+  kind: source_code
+  availability: public
+  verification: source_linked
+  supports: Optional FP8 copy of the MTP draft lm_head (W8A16), halving the bytes the draft reads per step.
+  reference: https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/draft_head.py#L1-L17
+- id: ix_monokernel_recipe
+  kind: documentation
+  availability: public
+  verification: source_linked
+  supports: The InferenceX c1/c2 recipe applying this revision as patch 10, with checkpoint level 3, the packed
+    input projection off and the FP8 draft head off.
+  reference: https://github.com/SemiAnalysisAI/InferenceX/blob/fee2ef12dd56f4cf8cf33b4bbc80118c57dde004/inferencex-e2e/benchmarks/single_node/srt-slurm-recipes/qwen3.8next/sglang/mi355x-fp4-mtp/agentic.yaml#L91-L119
