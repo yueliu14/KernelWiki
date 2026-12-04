@@ -1,0 +1,23 @@
+schema_version: 1
+reviewed_on: '2026-12-04'
+evidence_kind: source_inspection_and_local_reports
+access: An internal GEAK campaign on the same monokernel source. Sources and run artifacts were inspected
+  privately; these IDs identify what supports each statement. Internal locations, digests and receipts remain
+  in a private ledger and are not reproduced here.
+sources:
+- id: geak_environment
+  kind: environment_summary
+  availability: private
+  verification: curator_inspected
+  supports: Image sglang-rocm v0.5.23-rocm10-mi35x-20261110, MI355X TP1, the CI recipe unchanged, and a
+    monokernel kernel.py byte-identical to the 20261117 image's.
+- id: geak_mono_sources
+  kind: source_code
+  availability: private
+  verification: curator_inspected
+  supports: Width-specialized target variants for c1, c2 and c8 and one draft variant, dispatched by batch width.
+- id: geak_mono_report
+  kind: extraction_report
+  availability: private
+  verification: curator_inspected
+  supports: Cold-verified task speedups, fresh same-node serving comparisons and GSM8K counts for those variants.

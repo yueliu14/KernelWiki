@@ -157,3 +157,185 @@ Source inspection establishes implementation precedents. Effect and independent-
 
 - Thirteen is this model plan, not a universal optimal count.
 - The current source supplies a design rationale; this pass does not encode a fusion-depth ablation.
+
+<a id="stack-place-stages-to-prefetch"></a>
+## When should a persistent stack place a stage's tasks at a CTA offset instead of from CTA 0?
+
+`stack-place-stages-to-prefetch` · candidate only · scheduling
+
+### Use when
+
+- Consecutive stages use fewer CTAs than the grid, and every CTA walks the stages in the same order.
+- The next stage&#x27;s weights do not depend on the current stage&#x27;s outputs.
+
+### Actions
+
+- Start each placed stage after the CTAs its predecessor keeps busy, so idle CTAs issue the next stage&#x27;s weight loads early.
+- Re-check deadlock freedom and outputs; the placement only changes which CTA runs a task.
+
+### Rationale
+
+- Both independent revisions of the Qwen3.8 verify kernel moved stage tasks onto otherwise idle CTAs.
+
+### Alternatives
+
+- Keep every stage at CTA 0 and rely on in-stage prefetch.
+- Split the stages into separate launches.
+
+### Evidence and assessment
+
+- [Qwen3.8-Flash-Next](../cases/qwen38_flash_next_verify_optimized.md)
+
+- [sgl_amd_mono_afbb25a:qwen_stage_placement](https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/layout.py#L167-L185) — Placed stages start at a CTA offset so CTAs left idle by one stage issue the next stage&#x27;s weights; every CTA still walks the stages in order.
+- [qwen38_geakx_1201:geak_mono_sources](../../_sources/qwen38_geakx_1201.yaml) — private curator inspection; not publicly reproduced.
+
+**Implementation confidence: high** — The pinned layout code defines the placed stage bases.
+
+**Effect confidence: unknown** — No paired measurement with placement alone; missing: paired_measurement.
+
+**Attribution confidence: unknown** — Neither revision ran an ablation; missing: controlled_ablation.
+
+**Effect: not_assessed** — The recorded serving gains bundle many changes; this placement&#x27;s own effect has not been isolated.
+
+### Validation for a new workload
+
+- Time the stack with and without placement at each served width; check that every stage&#x27;s outputs are unchanged.
+
+### Limits
+
+- The best offset depends on each stage&#x27;s CTA count at the width served.
+
+<a id="stack-hoist-serial-chain"></a>
+## When should a serial dependency chain inside a stage group move onto dedicated CTAs right after its inputs?
+
+`stack-hoist-serial-chain` · candidate only · scheduling, fusion_boundary
+
+### Use when
+
+- A short serial chain (QSA index prep, scores, selection) depends on only part of a multi-round projection.
+- Moving its input tiles into the first round does not add projection rounds.
+
+### Actions
+
+- Order the projection so the chain&#x27;s tiles land in round 0, run the chain on contiguous CTAs right after them, and give the later rounds to the remaining CTAs.
+- At small row counts, inline the chain&#x27;s preparation into its first consumer.
+
+### Rationale
+
+- The expert revision gates the hoist on not adding rounds and inlines index prep at 8 or fewer rows.
+
+### Alternatives
+
+- Keep the plain projection order and run the chain after the whole projection.
+
+### Evidence and assessment
+
+- [Qwen3.8-Flash-Next](../cases/qwen38_flash_next_verify_optimized.md)
+
+- [sgl_amd_mono_afbb25a:qwen_qsa_hoist](https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/layout.py#L587-L646) — QSA index-chain hoist (index tiles in round 0, the chain on contiguous CTAs right after them) and index prep inlined into the scores at 8 or fewer rows, with its geometry checks.
+
+**Implementation confidence: high** — The pinned layout code defines the hoist geometry and its round-count check.
+
+**Effect confidence: unknown** — No paired measurement of the hoist alone; missing: paired_measurement.
+
+**Attribution confidence: unknown** — No ablation separates it from the other changes in the revision; missing: controlled_ablation.
+
+**Effect: not_assessed** — The hoist shipped inside a bundle of changes; its own effect has not been measured here.
+
+### Validation for a new workload
+
+- Compare the QSA layer&#x27;s critical path with and without the hoist across request counts and contexts.
+
+### Limits
+
+- Only applies where the chain&#x27;s inputs can all be produced in the first projection round.
+
+<a id="stack-nontemporal-one-touch-weights"></a>
+## Which weight streams in a persistent stack should bypass cache retention?
+
+`stack-nontemporal-one-touch-weights` · candidate only · data_lifetime, measurement
+
+### Use when
+
+- Weights are read once per step, while mailboxes and reused activations must stay cache-resident.
+
+### Actions
+
+- Load one-touch quantized weight streams (MXFP4 experts, FP8 projections) with a nontemporal policy.
+- Measure each stream class separately; keep the default where nontemporal is slower.
+
+### Rationale
+
+- The expert revision applies nontemporal loads to MXFP4 and FP8 streams and keeps BF16 mixer, router, PLE and MTP streams cached, noting nontemporal measured slower there.
+
+### Alternatives
+
+- Default cache policy for all streams.
+
+### Evidence and assessment
+
+- [Qwen3.8-Flash-Next](../cases/qwen38_flash_next_verify_optimized.md)
+
+- [sgl_amd_mono_afbb25a:qwen_cache_policy](https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/kernel.py#L127-L131) — One-touch MXFP4 expert and FP8 projection weight streams use the nontemporal cache policy; BF16 mixer/router/PLE/MTP streams keep the default, with the author&#x27;s note that nontemporal measured slower there.
+
+**Implementation confidence: high** — The pinned kernel sets the policy per stream class.
+
+**Effect confidence: unknown** — The source comment is not a reproducible measurement; missing: paired_measurement.
+
+**Attribution confidence: unknown** — No ablation per stream class in this review; missing: controlled_ablation.
+
+**Effect: not_assessed** — Only the author&#x27;s note about the BF16 streams is recorded; no measurement is reproduced here.
+
+### Validation for a new workload
+
+- Toggle the policy per stream class and measure stack latency and mailbox poll time.
+
+### Limits
+
+- Cache sizes and the ratio of weights to reused data differ between GPUs and widths.
+
+<a id="stack-fuse-norm-into-consumer-quant"></a>
+## When should a normalization move into its consumer's quantization instead of a separate stage?
+
+`stack-fuse-norm-into-consumer-quant` · candidate only · fusion_boundary, numerical_contract
+
+### Use when
+
+- Few rows per step, so the handoff between producer and normalizing stage is a visible cost.
+- The consumer quantizes its input and needs a per-row max-abs anyway.
+
+### Actions
+
+- Publish the un-normalized output with per-row sum-of-squares and max-abs partials; apply the norm and the FP8 scale in the consumer.
+- Keep the separate norm where it measures neutral or slower.
+
+### Rationale
+
+- The expert revision applies the gated norm in out_proj at 8 or fewer rows and keeps it in the core at 16 or more; the GEAK variants fused the same norm with the out_proj scale independently.
+
+### Alternatives
+
+- Normalize in the producer and quantize again in the consumer.
+
+### Evidence and assessment
+
+- [Qwen3.8-Flash-Next](../cases/qwen38_flash_next_verify_optimized.md)
+
+- [sgl_amd_mono_afbb25a:qwen_norm_in_out_proj](https://github.com/amd-asalykov/sgl-amd-mono/blob/afbb25a457009dea20e784632208f3f81dec0b7b/sgl_amd_mono/qwen38_flash_next/gfx950/kernel.py#L252-L258) — At 8 or fewer rows the GDN gated RMS norm moves into out_proj; the core publishes un-normalized output with per-row sum-of-squares and max-abs partials that also give the FP8 activation scale.
+- [qwen38_geakx_1201:geak_mono_sources](../../_sources/qwen38_geakx_1201.yaml) — private curator inspection; not publicly reproduced.
+
+**Implementation confidence: high** — The pinned kernel gates the move by row count.
+
+**Effect confidence: unknown** — No paired measurement of this change alone; missing: paired_measurement.
+
+**Attribution confidence: unknown** — No ablation in either revision; missing: controlled_ablation.
+
+**Effect: not_assessed** — Both revisions ship it inside larger bundles; its own effect has not been isolated.
+
+### Validation for a new workload
+
+- Compare outputs bitwise or within tolerance at each width, then time the GDN out_proj path with and without the move.
+
+### Limits
+
+- Rounding order changes when the norm moves; recheck the numerical contract.
